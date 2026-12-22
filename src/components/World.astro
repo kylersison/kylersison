@@ -67,7 +67,10 @@ const home = { x: 1600, y: 1000 }; // where your name sits (the start view)
 
 // Each zone becomes a card, a nav link and a minimap dot.
 // `preview` is what shows when the card expands. Replace with your own words.
-const zones = [
+// Each line is plain text, or { name, text } for a bold name with a description.
+// Add a url to make the name a link (leave it out for private repos: visitors would get a 404).
+type Line = string | { name: string; text: string; url?: string };
+const zones: { id: string; label: string; blurb: string; x: number; y: number; preview: Line[] }[] = [
 	{
 		id: 'about',
 		label: 'About',
@@ -86,7 +89,37 @@ const zones = [
 		blurb: 'what I have built',
 		x: 2550,
 		y: 520,
-		preview: ['This website (Astro + canvas)', 'Food Truck Finder', 'blelelel','More coming soon'],
+		preview: [
+			{
+				name: 'Detour',
+				text: 'A road trip planner and GPS app that finds fuel stops for your car and shows what each detour costs. Senior group project.',
+			},
+			{
+				name: 'KySync',
+				url: 'https://github.com/kylersison/KYSYNC',
+				text: 'A rhythm game in your browser. Add any song and it builds the notes for you.',
+			},
+			{
+				name: 'FridgeToDinner',
+				url: 'https://github.com/kylersison/FridgeToDinner',
+				text: 'Take a photo of your fridge and get three meals you can make in a dorm. Group project.',
+			},
+			{
+				name: 'flightjawn',
+				url: 'https://github.com/kylersison/flightjawn',
+				text: 'A Discord bot that watches for cheap flights from LA to Japan.',
+			},
+			{
+				name: 'This website',
+				url: 'https://github.com/kylersison/kylersison',
+				text: 'A little world to explore, made with Astro and canvas.',
+			},
+			{
+				name: 'Food Truck Finder',
+				text: 'A mobile app for finding food trucks. Group project.',
+			},
+			'More coming soon',
+		],
 	},
 	{
 		id: 'pictures',
@@ -167,7 +200,13 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 							{z.preview.length > 0 ? (
 								<ul>
 									{z.preview.map((line) => (
-										<li>{line}</li>
+										<li>
+											{typeof line === 'string' ? line : (
+												<>
+													{line.url ? <a href={line.url} target="_blank" rel="noopener">{line.name}</a> : <b>{line.name}</b>}: {line.text}
+												</>
+											)}
+										</li>
 									))}
 								</ul>
 							) : photos.length > 0 ? (
@@ -425,6 +464,15 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 	.details li + li {
 		margin-top: 8px;
 	}
+	.details li b,
+	.details li a {
+		font-weight: 600;
+	}
+	.details li a {
+		color: var(--accent);
+		text-decoration: underline;
+		text-underline-offset: 3px;
+	}
 	.details li::marker {
 		color: var(--accent);
 	}
@@ -645,6 +693,10 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 		.hint {
 			display: none;
 		}
+		/* An open card needs the whole screen: tuck these away until it closes */
+		.stage:has(.card.open) :is(.zoom, .minimap) {
+			visibility: hidden;
+		}
 
 		/*
 		  Opened cards fit the phone's width instead of a fixed 480px.
@@ -747,6 +799,7 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 	// Zoom while keeping the world point under (sx, sy) fixed on screen,
 	// the way map apps zoom toward your cursor.
 	function zoomAt(sx: number, sy: number, newZoom: number) {
+		aiming = null; // the visitor took over the camera
 		const wx = camX + (sx - viewW / 2) / zoom;
 		const wy = camY + (sy - viewH / 2) / zoom;
 		zoom = Math.max(minZoom(), Math.min(MAX_ZOOM, newZoom));
@@ -756,7 +809,10 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 		clampCamera();
 	}
 
+	let aiming: HTMLElement | null = null; // the open card the camera is keeping in view
+
 	function flyTo(x: number, y: number, z = zoom) {
+		aiming = null;
 		fly = { x, y, z };
 		vx = vy = 0;
 	}
@@ -772,7 +828,25 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 	}
 
 	// ----- 4. Expanding cards -----
+	const HEADER = 84; // px at the top of the screen taken by the logo and nav
+
+	// Put an open card a little above the middle of the screen, but never
+	// behind the logo and nav, however tall the card is.
+	function aimAt(card: HTMLElement) {
+		const half = card.offsetHeight / 2;
+		const middle = Math.max(viewH / 2 - 60, HEADER + half); // where the card's center goes on screen
+		// Zoom to 100% so the expanded box is readable
+		flyTo(Number(card.dataset.x), Number(card.dataset.y) + viewH / 2 - middle, 1);
+		aiming = card;
+	}
+
+	// Cards grow as they open and as photos load, so keep aiming until the
+	// visitor drags, zooms or closes the card.
+	const cardSize = new ResizeObserver(() => aiming && aimAt(aiming));
+	cards.forEach((card) => cardSize.observe(card));
+
 	function closeCards() {
+		aiming = null;
 		cards.forEach((c) => {
 			c.classList.remove('open');
 			c.setAttribute('aria-expanded', 'false');
@@ -784,8 +858,7 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 		card.classList.add('open');
 		card.setAttribute('aria-expanded', 'true');
 		card.dispatchEvent(new Event('cardopen')); // lets the carousel know (any way of opening: click, nav, keyboard)
-		// Fly there and zoom to 100% so the expanded box is readable
-		flyTo(Number(card.dataset.x), Number(card.dataset.y) + 60, 1);
+		aimAt(card);
 	}
 
 	cards.forEach((card) => {
@@ -951,6 +1024,7 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 		dragging = true;
 		moved = 0;
 		fly = null;
+		aiming = null;
 		vx = vy = 0;
 		lastX = e.clientX;
 		lastY = e.clientY;
