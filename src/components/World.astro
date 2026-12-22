@@ -31,10 +31,29 @@ const photos = fs.existsSync(PHOTO_DIR)
 
 // ----- Logos: every image in public/logos/ is in the top-left shuffle -----
 // Drop a file in to add one, delete a file to retire one.
+// Each logo brings its own colors, listed here by file name:
+//   accent: card borders, dots, hovers (keep it dark enough to read on the paper)
+//   trail:  most of the ink trail squares (the rest use the accent)
+// A logo that isn't listed keeps the default --accent and --trail from the <style> below.
+const logoColors: Record<string, { accent: string; trail: string }> = {
+	blur: { accent: '#4b5355', trail: '#1f2a2d' }, // smoky charcoal
+	chrome: { accent: '#5a6470', trail: '#8a95a3' }, // steel
+	classic: { accent: '#111111', trail: '#111111' }, // black
+	eclipse: { accent: '#b23c17', trail: '#2a62b8' }, // orange glow + blue
+	'green-bright': { accent: '#04773a', trail: '#059d4a' },
+	'green-dark': { accent: '#06572c', trail: '#06572c' },
+	'green-sage': { accent: '#3f7053', trail: '#5ea278' },
+	led: { accent: '#35468a', trail: '#3a87a3' }, // screen blue + cyan
+	oil: { accent: '#0b5a4c', trail: '#a83a62' }, // teal + pink streaks
+	sticker: { accent: '#111111', trail: '#111111' }, // black
+};
 const logos = fs
 	.readdirSync('public/logos')
 	.filter((f) => /\.(png|webp|avif|svg)$/i.test(f))
-	.map((f) => `/logos/${encodeURIComponent(f)}`);
+	.map((f) => ({
+		src: `/logos/${encodeURIComponent(f)}`,
+		...logoColors[f.replace(/\.[^.]+$/, '')],
+	}));
 
 // ----- World settings: edit these to rearrange your world -----
 const WORLD_W = 3200; // world width in px
@@ -160,14 +179,17 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 
 	<!-- Fixed UI: outside .world, so it stays put -->
 	<button class="logo" aria-label="Back to home"><img alt="" draggable="false" /></button>
-	{/* Runs right here (is:inline), before the page paints, so the logo never flashes or swaps */}
+	{/* Runs right here (is:inline), before the page paints, so the logo and colors never flash or swap */}
 	<script is:inline define:vars={{ logos }}>
 		let last = null;
 		try { last = sessionStorage.getItem('logo'); } catch {} // storage can be blocked
-		const choices = logos.filter((src) => src !== last); // never the same one twice in a row
+		const choices = logos.filter((logo) => logo.src !== last); // never the same one twice in a row
 		const pick = choices[Math.floor(Math.random() * choices.length)] ?? logos[0];
-		document.querySelector('.logo img').src = pick;
-		try { sessionStorage.setItem('logo', pick); } catch {}
+		document.querySelector('.logo img').src = pick.src;
+		const stageStyle = document.querySelector('.stage').style;
+		if (pick.accent) stageStyle.setProperty('--accent', pick.accent);
+		if (pick.trail) stageStyle.setProperty('--trail', pick.trail);
+		try { sessionStorage.setItem('logo', pick.src); } catch {}
 	</script>
 
 	<nav class="nav" aria-label="Jump to a zone">
@@ -202,9 +224,17 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 		--paper-light: #faf6ee;
 		--ink: #2a2320;
 		--ink-soft: #6b5e55;
-		--accent: #2f5d3d; /* forest green */
+		--accent: #2f5d3d; /* forest green: the default, each logo swaps in its own */
+		--trail: #3f4f83; /* indigo: same, for the ink trail */
 		--hairline: rgba(42, 35, 32, 0.18);
-		--serif: 'Noto Serif JP', Georgia, serif;
+		--font: 'Orbitron', 'Eurostile', 'Segoe UI', sans-serif;
+		--wordmark: skewX(-8deg) scaleX(1.15); /* slants and widens headings like the logo lettering */
+	}
+
+	/* All caps, like the logo lettering (buttons don't inherit this, so they're listed too) */
+	.stage,
+	.stage button {
+		text-transform: uppercase;
 	}
 
 	/* The stage fills the browser window and never scrolls */
@@ -214,7 +244,8 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 		overflow: hidden;
 		background: var(--paper);
 		color: var(--ink);
-		font-family: var(--serif);
+		font-family: var(--font);
+		font-weight: 500; /* regular looks thin at small sizes */
 		cursor: grab;
 		user-select: none; /* no text highlighting while dragging */
 		touch-action: none; /* fingers drag/pinch the world instead of scrolling */
@@ -254,10 +285,11 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 	}
 	.title h1 {
 		margin: 0;
-		font-family: var(--serif);
-		font-size: 3rem;
-		font-weight: 700;
-		letter-spacing: 0.06em;
+		font-family: var(--font);
+		font-size: 2.8rem;
+		font-weight: 900;
+		letter-spacing: 0.02em;
+		transform: var(--wordmark);
 		color: var(--ink);
 		line-height: 1.1;
 	}
@@ -301,8 +333,11 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 	}
 	.card-head b {
 		display: block;
-		font-size: 1.1rem;
-		letter-spacing: 0.04em;
+		font-size: 1rem;
+		font-weight: 800;
+		letter-spacing: 0.02em;
+		transform: var(--wordmark);
+		transform-origin: 0 100%; /* stay lined up with the text below */
 	}
 	.card.open .card-head b {
 		font-size: 1.6rem;
@@ -479,7 +514,7 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 		border: none;
 		background: none;
 		padding: 0;
-		font-family: var(--serif);
+		font-family: var(--font);
 		color: var(--ink);
 		cursor: pointer;
 	}
@@ -488,6 +523,8 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 	}
 	.nav button:hover {
 		color: var(--accent);
+		text-decoration: underline; /* so hovering still shows when the accent is black */
+		text-underline-offset: 4px;
 	}
 	.zoom {
 		position: absolute;
@@ -508,6 +545,7 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 	}
 	.zoom button:hover {
 		color: var(--accent);
+		background: color-mix(in srgb, var(--accent) 12%, transparent);
 	}
 	.minimap {
 		position: absolute;
@@ -544,18 +582,22 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 	}
 
 	@media (max-width: 600px) {
+		/* vw = % of the screen width, so the wide caps shrink to fit small phones */
 		.title h1 {
-			font-size: 2.2rem;
+			font-size: min(2.2rem, 8.4vw);
+		}
+		.title p {
+			font-size: min(0.85rem, 3.8vw);
 		}
 		.logo {
 			height: 48px;
 		}
 		.nav {
-			gap: 12px;
+			gap: 9px;
 			top: 30px;
 		}
 		.nav button {
-			font-size: 0.8rem;
+			font-size: clamp(0.66rem, 2.9vw, 0.8rem);
 		}
 		.hint {
 			display: none;
@@ -573,6 +615,21 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 		}
 		.card.open .card-head b {
 			font-size: 1.35rem;
+		}
+	}
+
+	/* Very small phones: shrink the logo and nav so they clear each other */
+	@media (max-width: 350px) {
+		.logo {
+			height: 36px;
+		}
+		.nav {
+			gap: 7px;
+			top: 24px;
+			right: 12px;
+		}
+		.nav button {
+			font-size: 0.64rem;
 		}
 	}
 </style>
@@ -942,10 +999,10 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 	});
 
 	// ----- 7. Drawing -----
-	// Ink trail: mostly indigo, with occasional forest-green squares
-	function trailColor(col: number, row: number, a: number) {
-		return (col + row) % 5 === 0 ? `hsla(140, 33%, 32%, ${a * 0.75})` : `hsla(222, 35%, 38%, ${a * 0.35})`;
-	}
+	// Ink trail: mostly the logo's trail color, with occasional accent squares
+	const stageColors = getComputedStyle(stage);
+	const accentColor = stageColors.getPropertyValue('--accent').trim();
+	const trailColor = stageColors.getPropertyValue('--trail').trim();
 
 	function frame() {
 		// Move the camera: flying, gliding, or holding still
@@ -978,12 +1035,15 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 		// Ink trail
 		for (const [key, brightness] of litCells) {
 			const [col, row] = key.split(',').map(Number);
-			ctx.fillStyle = trailColor(col, row, brightness);
+			const isAccent = (col + row) % 5 === 0;
+			ctx.fillStyle = isAccent ? accentColor : trailColor;
+			ctx.globalAlpha = brightness * (isAccent ? 0.75 : 0.35);
 			ctx.fillRect((col * CELL - left) * zoom + 1, (row * CELL - top) * zoom + 1, size - 1, size - 1);
 			const next = brightness * FADE;
 			if (next < 0.01) litCells.delete(key);
 			else litCells.set(key, next);
 		}
+		ctx.globalAlpha = 1; // back to solid for the grid lines
 
 		// Grid lines (fainter when zoomed out, so it doesn't turn into a mesh)
 		ctx.strokeStyle = `rgba(42, 35, 32, ${0.03 + 0.04 * Math.min(1, zoom)})`;
