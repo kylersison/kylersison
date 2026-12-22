@@ -14,20 +14,25 @@
 
 import fs from 'node:fs';
 
-// ----- Pictures: every image in public/pictures/ goes in the carousel -----
+// ----- Photos: every image in a folder goes in that folder's carousel -----
 // This runs when the site is built (or on each refresh in `npm run dev`),
-// so adding a photo is just dropping a file in that folder.
+// so adding a photo is just dropping a file in the folder.
 // The file name becomes the alt text: "kyoto-sunset.jpg" -> "kyoto sunset".
-const PHOTO_DIR = 'public/pictures';
-const photos = fs.existsSync(PHOTO_DIR)
-	? fs
-			.readdirSync(PHOTO_DIR)
-			.filter((f) => /\.(jpe?g|png|webp|avif|gif)$/i.test(f))
-			.map((f) => ({
-				src: `/pictures/${encodeURIComponent(f)}`,
-				alt: f.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' '),
-			}))
-	: [];
+function listPhotos(folder: string) {
+	const dir = `public/${folder}`;
+	if (!fs.existsSync(dir)) return [];
+	return fs
+		.readdirSync(dir)
+		.filter((f) => /\.(jpe?g|png|webp|avif|gif)$/i.test(f))
+		.map((f) => ({
+			src: `/${folder}/${encodeURIComponent(f)}`,
+			alt: f.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' '),
+		}));
+}
+const photos = listPhotos('pictures'); // the Pictures card, in a random order each visit
+// Beside the About text, in file name order. One photo just sits there;
+// add a second to public/about/ and it becomes a carousel by itself.
+const aboutPhotos = listPhotos('about');
 
 // ----- Logos: every image in public/logos/ is in the top-left shuffle -----
 // Drop a file in to add one, delete a file to retire one.
@@ -70,8 +75,9 @@ const zones = [
 		x: 650,
 		y: 520,
 		preview: [
-			'Computer science student at CSULB.',
-			'bleleel'
+			'Graduating computer science student at CSULB.',
+			'Into AI/ML, thoughtful design, and building things for the web.',
+			'I love making things easier for people. If something is annoying to do, I want to build the fix.',
 		],
 	},
 	{
@@ -150,6 +156,14 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 					<!-- Hidden until .open is added; see the grid-rows trick in the CSS -->
 					<div class="details">
 						<div class="details-inner">
+							{z.id === 'about' && aboutPhotos.length > 0 && (
+								<div class:list={['carousel', 'beside', { single: aboutPhotos.length < 2 }]} data-photos={JSON.stringify(aboutPhotos)}>
+									<div class="frame">
+										<img alt="" draggable="false" />
+									</div>
+									<div class="dots" aria-hidden="true"><div class="dots-track" /></div>
+								</div>
+							)}
 							{z.preview.length > 0 ? (
 								<ul>
 									{z.preview.map((line) => (
@@ -157,7 +171,7 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 									))}
 								</ul>
 							) : photos.length > 0 ? (
-								<div class="carousel" data-photos={JSON.stringify(photos)}>
+								<div class:list={['carousel', { single: photos.length < 2 }]} data-photos={JSON.stringify(photos)} data-shuffle>
 									<div class="frame">
 										<img alt="" draggable="false" />
 									</div>
@@ -228,6 +242,7 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 		--trail: #3f4f83; /* indigo: same, for the ink trail */
 		--hairline: rgba(42, 35, 32, 0.18);
 		--font: 'Orbitron', 'Eurostile', 'Segoe UI', sans-serif;
+		--font-body: 'Exo 2', 'Segoe UI', sans-serif; /* reading text */
 		--wordmark: skewX(-8deg) scaleX(1.15); /* slants and widens headings like the logo lettering */
 	}
 
@@ -235,6 +250,15 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 	.stage,
 	.stage button {
 		text-transform: uppercase;
+	}
+	/* Reading text: normal case in an easier font */
+	.title p,
+	.card-head span,
+	.details,
+	.hint {
+		font-family: var(--font-body);
+		font-weight: 400;
+		text-transform: none;
 	}
 
 	/* The stage fills the browser window and never scrolls */
@@ -394,8 +418,12 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 	.details ul {
 		margin: 14px 0 0;
 		padding-left: 1.1em;
+		list-style: disc; /* Tailwind's reset hides bullets, so turn them back on */
 		font-size: 0.95rem;
-		line-height: 1.8;
+		line-height: 1.6;
+	}
+	.details li + li {
+		margin-top: 8px;
 	}
 	.details li::marker {
 		color: var(--accent);
@@ -412,9 +440,21 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 		border: 1px solid var(--hairline);
 	}
 
-	/* ----- Pictures carousel ----- */
+	/* ----- Photo carousels (Pictures card, and beside the About text) ----- */
 	.carousel {
 		margin-top: 14px;
+	}
+	/* Beside the text: the photo sits on the right and the text wraps around it */
+	.carousel.beside {
+		float: right;
+		width: 240px;
+		margin: 14px 0 0 20px;
+	}
+	.card.open:has(.beside) {
+		width: min(620px, calc(100vw - 32px)); /* extra room for the photo */
+	}
+	.beside .frame {
+		aspect-ratio: 4 / 5; /* saves the right space while the photo loads */
 	}
 	.frame {
 		/*
@@ -443,6 +483,9 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 	}
 	.frame {
 		cursor: pointer; /* the photo itself is the control: left half = back, right half = next */
+	}
+	.single .frame {
+		cursor: default; /* only one photo: nothing to flip to */
 	}
 	/*
 	  Looping dots: a row of dots (the track) inside a small window that
@@ -616,6 +659,10 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 		.card.open .card-head b {
 			font-size: 1.35rem;
 		}
+		.carousel.beside {
+			width: 128px;
+			margin-left: 12px;
+		}
 	}
 
 	/* Very small phones: shrink the logo and nav so they clear each other */
@@ -765,14 +812,15 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 		if (e.key === 'Escape') closeCards();
 	});
 
-	// ----- 4b. Pictures carousel -----
-	const carousel = document.querySelector<HTMLElement>('.carousel');
-	if (carousel) {
+	// ----- 4b. Photo carousels (each one works on its own) -----
+	document.querySelectorAll<HTMLElement>('.carousel').forEach((carousel) => {
 		const photos: { src: string; alt: string }[] = JSON.parse(carousel.dataset.photos!);
 
-		// Shuffle (Fisher-Yates): walk backwards, swapping each photo with a
-		// random one at or before it. Every order is equally likely.
-		for (let i = photos.length - 1; i > 0; i--) {
+		// Shuffle (Fisher-Yates), only if the carousel asks for it: walk backwards,
+		// swapping each photo with a random one at or before it. Every order is
+		// equally likely.
+		const start = carousel.dataset.shuffle === undefined ? 0 : photos.length - 1;
+		for (let i = start; i > 0; i--) {
 			const j = Math.floor(Math.random() * (i + 1));
 			[photos[i], photos[j]] = [photos[j], photos[i]];
 		}
@@ -830,7 +878,7 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 		// naturalWidth/naturalHeight are the photo file's real pixel size.
 		function fit() {
 			if (!img.naturalWidth) return; // no photo loaded yet
-			const maxW = carousel!.clientWidth;
+			const maxW = carousel.clientWidth;
 			const maxH = Math.min(window.innerHeight * 0.6, 520); // tall photos can't run off the screen
 			const scale = Math.min(maxW / img.naturalWidth, maxH / img.naturalHeight);
 			frame.style.width = `${Math.round(img.naturalWidth * scale)}px`;
@@ -860,9 +908,9 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 			if (!img.getAttribute('src')) show(0);
 		});
 
-		// Arrow keys flip photos while the pictures card is open
+		// Arrow keys flip photos while this carousel's card is open
 		window.addEventListener('keydown', (e) => {
-			if (!card.classList.contains('open')) return;
+			if (!card.classList.contains('open') || photos.length < 2) return;
 			if (e.key === 'ArrowLeft') show(index - 1);
 			if (e.key === 'ArrowRight') show(index + 1);
 		});
@@ -882,8 +930,7 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 			const box = frame.getBoundingClientRect(); // where the photo is on screen right now
 			show(e.clientX > box.left + box.width / 2 ? index + 1 : index - 1);
 		});
-
-	}
+	});
 
 	// ----- 5. Pointer input: drag, pinch, hover -----
 	stage.addEventListener('pointerdown', (e) => {
