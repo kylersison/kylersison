@@ -9,7 +9,8 @@
   Layers, from back to front:
     1. <canvas>  : paper grid + ink trail (drawn with JavaScript)
     2. .world    : your name and the zone cards (normal HTML, moved/scaled with CSS)
-    3. fixed UI  : shuffled logo, nav, zoom buttons, minimap, hint (never move)
+    3. <canvas>  : on phones, the ripple when a card opens (see "Click ripples")
+    4. fixed UI  : shuffled logo, nav, zoom buttons, minimap, hint (never move)
 */
 
 import fs from 'node:fs';
@@ -231,6 +232,8 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 	</div>
 
 	<!-- Fixed UI: outside .world, so it stays put -->
+	<canvas class="grid over" aria-hidden="true"></canvas>
+
 	<button class="logo" aria-label="Back to home"><img alt="" draggable="false" /></button>
 	{/* Runs right here (is:inline), before the page paints, so the logo and colors never flash or swap */}
 	<script is:inline define:vars={{ logos }}>
@@ -323,6 +326,9 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 		width: 100%;
 		height: 100%;
 		display: block;
+	}
+	.grid.over {
+		pointer-events: none; /* taps go through to the cards */
 	}
 
 	/* The big world. JavaScript sets transform: translate(...) scale(...) */
@@ -740,6 +746,8 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 	const stage = document.querySelector<HTMLElement>('.stage')!;
 	const canvas = stage.querySelector<HTMLCanvasElement>('.grid')!;
 	const ctx = canvas.getContext('2d')!;
+	const overCanvas = stage.querySelector<HTMLCanvasElement>('.grid.over')!; // same grid, in front of the cards
+	const overCtx = overCanvas.getContext('2d')!;
 	const world = stage.querySelector<HTMLElement>('.world')!;
 	const minimap = stage.querySelector<HTMLElement>('.minimap')!;
 	const miniView = stage.querySelector<HTMLElement>('.mini-view')!;
@@ -821,9 +829,11 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 		const dpr = window.devicePixelRatio || 1; // crisp lines on high-res screens
 		viewW = stage.clientWidth;
 		viewH = stage.clientHeight;
-		canvas.width = viewW * dpr;
-		canvas.height = viewH * dpr;
-		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+		for (const layer of [ctx, overCtx]) {
+			layer.canvas.width = viewW * dpr;
+			layer.canvas.height = viewH * dpr;
+			layer.setTransform(dpr, 0, 0, dpr, 0, 0);
+		}
 		clampCamera();
 	}
 
@@ -1128,12 +1138,19 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 	const RIPPLE_REACH = 340; // how far it spreads, in screen px
 	const RIPPLE_RINGS = [1, 0.5]; // strength of each ring, front ring first
 	const RIPPLE_CLICKABLE = '.card, .logo, .nav button, .zoom button, .minimap';
-	type Ripple = { start: number; from: Element | { col: number; row: number } };
+	// On phones an open card fills the screen and would hide the rings behind it.
+	// So a tap that opens a card draws its ripple in front instead (`over`), from
+	// where the word or card was when it was tapped.
+	const PHONE_W = 600; // same width as the phone styles
+	type Ripple = { start: number; from: Element | { col: number; row: number }; over?: DOMRect };
 	let ripples: Ripple[] = [];
+	let overDirty = false; // is there anything on the front canvas to wipe?
 
 	function addRipple(from: Ripple['from']) {
 		if (reduceMotion) return;
-		ripples.push({ start: performance.now(), from });
+		const opensCard = from instanceof Element && from.matches('.nav button, .card:not(.open)');
+		const over = opensCard && viewW <= PHONE_W ? from.getBoundingClientRect() : undefined;
+		ripples.push({ start: performance.now(), from, over });
 		if (ripples.length > 6) ripples.shift(); // rapid clicking: drop the oldest
 	}
 
@@ -1157,12 +1174,16 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 	function drawRipples(left: number, top: number, size: number) {
 		const now = performance.now();
 		ripples = ripples.filter((r) => now - r.start < RIPPLE_MS);
-		for (const { start, from } of ripples) {
+		if (overDirty) overCtx.clearRect(0, 0, viewW, viewH);
+		overDirty = false;
+		for (const { start, from, over } of ripples) {
+			const pen = over ? overCtx : ctx;
+			if (over) overDirty = true;
 			// Where the ripple starts, on screen. Read again every frame, so it stays
 			// attached while the camera flies or the card grows.
 			let x0, y0, x1, y1;
 			if (from instanceof Element) {
-				const b = from.getBoundingClientRect();
+				const b = over ?? from.getBoundingClientRect();
 				[x0, y0, x1, y1] = [b.left, b.top, b.right, b.bottom];
 			} else {
 				x0 = (from.col * CELL - left) * zoom;
@@ -1194,9 +1215,9 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 					});
 					if (glow <= 0) continue;
 					const isAccent = (col + row) % 5 === 0;
-					ctx.fillStyle = isAccent ? accentColor : trailColor;
-					ctx.globalAlpha = glow * (1 - t) * (isAccent ? 0.75 : 0.45);
-					ctx.fillRect(x + 1, y + 1, size - 1, size - 1);
+					pen.fillStyle = isAccent ? accentColor : trailColor;
+					pen.globalAlpha = glow * (1 - t) * (isAccent ? 0.75 : 0.45);
+					pen.fillRect(x + 1, y + 1, size - 1, size - 1);
 				}
 			}
 		}
