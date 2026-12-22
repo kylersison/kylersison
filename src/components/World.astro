@@ -9,7 +9,7 @@
   Layers, from back to front:
     1. <canvas>  : paper grid + ink trail (drawn with JavaScript)
     2. .world    : your name and the zone cards (normal HTML, moved/scaled with CSS)
-    3. fixed UI  : seal logo, nav, zoom buttons, minimap, hint (never move)
+    3. fixed UI  : shuffled logo, nav, zoom buttons, minimap, hint (never move)
 */
 
 import fs from 'node:fs';
@@ -28,6 +28,13 @@ const photos = fs.existsSync(PHOTO_DIR)
 				alt: f.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' '),
 			}))
 	: [];
+
+// ----- Logos: every image in public/logos/ is in the top-left shuffle -----
+// Drop a file in to add one, delete a file to retire one.
+const logos = fs
+	.readdirSync('public/logos')
+	.filter((f) => /\.(png|webp|avif|svg)$/i.test(f))
+	.map((f) => `/logos/${encodeURIComponent(f)}`);
 
 // ----- World settings: edit these to rearrange your world -----
 const WORLD_W = 3200; // world width in px
@@ -152,7 +159,16 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 	</div>
 
 	<!-- Fixed UI: outside .world, so it stays put -->
-	<button class="logo" aria-label="Back to home">ks</button>
+	<button class="logo" aria-label="Back to home"><img alt="" draggable="false" /></button>
+	{/* Runs right here (is:inline), before the page paints, so the logo never flashes or swaps */}
+	<script is:inline define:vars={{ logos }}>
+		let last = null;
+		try { last = sessionStorage.getItem('logo'); } catch {} // storage can be blocked
+		const choices = logos.filter((src) => src !== last); // never the same one twice in a row
+		const pick = choices[Math.floor(Math.random() * choices.length)] ?? logos[0];
+		document.querySelector('.logo img').src = pick;
+		try { sessionStorage.setItem('logo', pick); } catch {}
+	</script>
 
 	<nav class="nav" aria-label="Jump to a zone">
 		{zones.map((z) => <button data-go={z.id}>{z.label.toLowerCase()}</button>)}
@@ -439,16 +455,17 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 		position: absolute;
 		top: 16px;
 		left: 16px;
-		width: 44px;
-		height: 44px;
+		height: 60px; /* logos differ in width, so only the height is fixed */
+		padding: 0;
 		border: none;
-		border-radius: 4px;
-		background: var(--accent); /* like a hanko seal */
-		color: var(--paper-light);
-		font-family: var(--serif);
-		font-size: 1rem;
-		font-weight: 700;
+		background: none;
 		cursor: pointer;
+	}
+	.logo img {
+		display: block;
+		width: auto;
+		height: 100%;
+		max-width: none;
 	}
 	.nav {
 		position: absolute;
@@ -529,6 +546,9 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 	@media (max-width: 600px) {
 		.title h1 {
 			font-size: 2.2rem;
+		}
+		.logo {
+			height: 48px;
 		}
 		.nav {
 			gap: 12px;
