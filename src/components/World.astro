@@ -876,6 +876,7 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 		card.addEventListener('keydown', (e) => {
 			if ((e.key === 'Enter' || e.key === ' ') && e.target === card) {
 				e.preventDefault();
+				addRipple(card);
 				openCard(card);
 			}
 		});
@@ -1119,6 +1120,88 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 		flyTo(((e.clientX - box.left) / MINI_W) * WORLD_W, ((e.clientY - box.top) / MINI_H) * WORLD_H);
 	});
 
+	// ----- 6b. Click ripples -----
+	// Every click sends rings out through the grid squares, starting at the edges
+	// of whatever was clicked: a card, the logo, a nav word, a button, or (on
+	// empty paper) the grid square itself.
+	const RIPPLE_MS = 1100; // how long one ripple lasts
+	const RIPPLE_REACH = 340; // how far it spreads, in screen px
+	const RIPPLE_RINGS = [1, 0.5]; // strength of each ring, front ring first
+	const RIPPLE_CLICKABLE = '.card, .logo, .nav button, .zoom button, .minimap';
+	type Ripple = { start: number; from: Element | { col: number; row: number } };
+	let ripples: Ripple[] = [];
+
+	function addRipple(from: Ripple['from']) {
+		if (reduceMotion) return;
+		ripples.push({ start: performance.now(), from });
+		if (ripples.length > 6) ripples.shift(); // rapid clicking: drop the oldest
+	}
+
+	// capture (the `true`): hear the click before a card's own handler can stop it
+	stage.addEventListener(
+		'click',
+		(e) => {
+			if (moved > 5) return; // that was a drag, not a click
+			const hit = (e.target as Element).closest(RIPPLE_CLICKABLE);
+			if (hit) return addRipple(hit);
+			const box = stage.getBoundingClientRect();
+			addRipple({
+				col: Math.floor((camX + (e.clientX - box.left - viewW / 2) / zoom) / CELL),
+				row: Math.floor((camY + (e.clientY - box.top - viewH / 2) / zoom) / CELL),
+			});
+		},
+		true,
+	);
+
+	// left, top: the world point at the screen's top-left corner. size: a square's size on screen.
+	function drawRipples(left: number, top: number, size: number) {
+		const now = performance.now();
+		ripples = ripples.filter((r) => now - r.start < RIPPLE_MS);
+		for (const { start, from } of ripples) {
+			// Where the ripple starts, on screen. Read again every frame, so it stays
+			// attached while the camera flies or the card grows.
+			let x0, y0, x1, y1;
+			if (from instanceof Element) {
+				const b = from.getBoundingClientRect();
+				[x0, y0, x1, y1] = [b.left, b.top, b.right, b.bottom];
+			} else {
+				x0 = (from.col * CELL - left) * zoom;
+				y0 = (from.row * CELL - top) * zoom;
+				[x1, y1] = [x0 + size, y0 + size];
+			}
+
+			const t = (now - start) / RIPPLE_MS; // 0 = just clicked, 1 = finished
+			const front = RIPPLE_REACH * (1 - (1 - t) ** 2); // fast at first, then slows down
+			const thick = Math.max(size, 28) * 1.4; // how wide each ring is
+			const gap = thick * 2.2; // space between rings
+
+			// Only look at squares that are on screen and within reach
+			const c0 = Math.floor(left / CELL + Math.max(0, x0 - front - thick) / size);
+			const c1 = Math.floor(left / CELL + Math.min(viewW, x1 + front + thick) / size);
+			const r0 = Math.floor(top / CELL + Math.max(0, y0 - front - thick) / size);
+			const r1 = Math.floor(top / CELL + Math.min(viewH, y1 + front + thick) / size);
+			for (let row = r0; row <= r1; row++) {
+				const y = (row * CELL - top) * zoom;
+				const dy = Math.max(y0 - (y + size / 2), 0, y + size / 2 - y1);
+				for (let col = c0; col <= c1; col++) {
+					const x = (col * CELL - left) * zoom;
+					const dx = Math.max(x0 - (x + size / 2), 0, x + size / 2 - x1);
+					const dist = Math.hypot(dx, dy); // from this square to the edge of what was clicked
+					let glow = 0;
+					RIPPLE_RINGS.forEach((strength, i) => {
+						const ring = front - i * gap;
+						if (ring >= 0) glow = Math.max(glow, strength * (1 - Math.abs(dist - ring) / thick));
+					});
+					if (glow <= 0) continue;
+					const isAccent = (col + row) % 5 === 0;
+					ctx.fillStyle = isAccent ? accentColor : trailColor;
+					ctx.globalAlpha = glow * (1 - t) * (isAccent ? 0.75 : 0.45);
+					ctx.fillRect(x + 1, y + 1, size - 1, size - 1);
+				}
+			}
+		}
+	}
+
 	// ----- 7. Drawing -----
 	// Ink trail: mostly the logo's trail color, with occasional accent squares
 	const stageColors = getComputedStyle(stage);
@@ -1164,6 +1247,7 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 			if (next < 0.01) litCells.delete(key);
 			else litCells.set(key, next);
 		}
+		drawRipples(left, top, size);
 		ctx.globalAlpha = 1; // back to solid for the grid lines
 
 		// Grid lines (fainter when zoomed out, so it doesn't turn into a mesh)
