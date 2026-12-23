@@ -65,6 +65,12 @@ const WORLD_W = 3200; // world width in px
 const WORLD_H = 2000; // world height in px
 const home = { x: 1600, y: 1000 }; // where your name sits (the start view)
 
+// Links under your name
+const links = [
+	{ label: 'GitHub', url: 'https://github.com/kylersison' },
+	{ label: 'LinkedIn', url: 'https://www.linkedin.com/in/kyler-sison-b063852a4/' },
+];
+
 // Each zone becomes a card, a nav link and a minimap dot.
 // `preview` is what shows when the card expands. Replace with your own words.
 // Each line is plain text, or { name, text } for a bold name with a description.
@@ -97,7 +103,7 @@ const zones: { id: string; label: string; blurb: string; x: number; y: number; p
 			{
 				name: 'KySync',
 				url: 'https://github.com/kylersison/KYSYNC',
-				text: 'A rhythm game in your browser. Add any song and it builds the notes for you.',
+				text: 'A rhythm game in your browser. Add any song and it builds the notes for you. ML trained on real charted songs.',
 			},
 			{
 				name: 'FridgeToDinner',
@@ -164,6 +170,9 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 			<h1>kyler sison</h1>
 			<p>drag to explore · scroll to zoom</p>
 			<p>2026 · kylersison@gmail.com</p>
+			<p class="links">
+				{links.map((l) => <a href={l.url} target="_blank" rel="noopener" draggable="false">{l.label}</a>)}
+			</p>
 		</div>
 
 		{
@@ -360,6 +369,19 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 		margin: 0.4rem 0 0;
 		font-size: 0.85rem;
 		color: var(--ink-soft);
+	}
+
+	.title .links {
+		display: flex;
+		justify-content: center;
+		gap: 1.2em;
+	}
+	.title a {
+		pointer-events: auto; /* the rest of the title lets clicks through to the paper */
+		font-weight: 600;
+		color: var(--accent);
+		text-decoration: underline;
+		text-underline-offset: 3px;
 	}
 
 	/* ----- Cards ----- */
@@ -1085,6 +1107,13 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 	window.addEventListener('pointerup', endPointer);
 	window.addEventListener('pointercancel', endPointer);
 
+	// Dragging the world by a link under your name shouldn't open it
+	stage.querySelectorAll('.title a').forEach((link) => {
+		link.addEventListener('click', (e) => {
+			if (moved > 5) e.preventDefault();
+		});
+	});
+
 	// Scroll wheel / trackpad: zoom toward the cursor
 	stage.addEventListener(
 		'wheel',
@@ -1129,7 +1158,7 @@ const MINI_H = Math.round((MINI_W * WORLD_H) / WORLD_W);
 	const RIPPLE_MS = 1100; // how long one ripple lasts
 	const RIPPLE_REACH = 340; // how far it spreads, in screen px
 	const RIPPLE_RINGS = [1, 0.5]; // strength of each ring, front ring first
-	const RIPPLE_CLICKABLE = '.card, .logo, .nav button, .zoom button, .minimap';
+	const RIPPLE_CLICKABLE = '.card, .title a, .logo, .nav button, .zoom button, .minimap';
 	type Ripple = { start: number; from: Element | { col: number; row: number }; reach: number };
 	let ripples: Ripple[] = [];
 
